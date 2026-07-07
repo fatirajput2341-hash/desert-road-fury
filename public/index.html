@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Action Gaming Zone</title>
+    <style>
+        body { background: #111; color: white; font-family: Arial, sans-serif; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .dashboard { background: #222; padding: 20px; border-radius: 10px; width: 480px; text-align: center; margin-bottom: 20px; border: 1px solid #333; box-sizing: border-box; }
+        .balance-box { font-size: 24px; color: #22c55e; font-weight: bold; margin: 10px 0; }
+        .btn-pay { background: #e50914; color: white; border: none; padding: 12px 24px; font-size: 18px; font-weight: bold; border-radius: 5px; cursor: pointer; width: 100%; transition: 0.2s; }
+        .btn-pay:hover { background: #b80710; }
+        
+        /* EasyPaisa Form Section */
+        .deposit-section { background: #1a1a1a; padding: 15px; border-radius: 8px; margin-top: 15px; text-align: left; border: 1px dashed #444; }
+        input { width: 95%; padding: 8px; margin: 8px 0; border-radius: 4px; border: 1px solid #444; background: #333; color: white; }
+        .btn-deposit { background: #22c55e; color: white; border: none; padding: 8px; width: 100%; font-weight: bold; border-radius: 4px; cursor: pointer; }
+
+        /* Game Screen */
+        #gameCanvas { background: #333; border: 4px solid #fff; box-shadow: 0 0 20px rgba(0,0,0,0.5); display: none; cursor: crosshair; }
+        #scoreText { font-size: 20px; font-weight: bold; margin-bottom: 10px; display: none; }
+    </style>
+</head>
+<body>
+
+    <!-- USER WALLET & DEPOSIT DASHBOARD -->
+    <div class="dashboard" id="mainDashboard">
+        <h2>🎮 Desert Road Fury</h2>
+        <p>Entry Fee: <strong style="color: #ffc107;">Rs. 100</strong> | Target: <strong style="color: #ffc107;">2,000 Score</strong> to win <strong style="color: #22c55e;">Rs. 200</strong></p>
+        
+        <div class="balance-box">Your Wallet: Rs. <span id="walletBalance">0</span></div>
+        <button class="btn-pay" id="startBtn">Pay Rs. 100 & Start Game</button>
+
+        <!-- EasyPaisa Manual Deposit -->
+        <div class="deposit-section">
+            <h4 style="margin: 0; color: #22c55e;">💰 Wallet Low? Recharge Account</h4>
+            <p style="font-size: 12px; color: #aaa; margin: 5px 0;">EasyPaisa / JazzCash Number: <strong>0300-1234567</strong> (Title: Ali)</p>
+            <input type="number" id="depAmount" placeholder="Amount (e.g. 500)">
+            <input type="text" id="depTrx" placeholder="TRX ID (e.g. 3489162)">
+            <button class="btn-deposit" id="depositBtn">Submit Payment</button>
+        </div>
+    </div>
+
+    <!-- GAMEPLAY AREA -->
+    <div id="scoreText">Score: <span id="liveScore">0</span></div>
+    <canvas id="gameCanvas" width="480" height="500"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let score = 0;
+let gameOver = false;
+let gameInterval;
+let player, bullets, enemies;
+
+// Page Load par balance check karein
+function updateWalletUI() {
+    fetch('/api/get-balance').then(res => res.json()).then(data => {
+        document.getElementById('walletBalance').innerText = data.balance;
+    });
+}
+updateWalletUI();
+
+// 1. Action: Pay entry fee to unlock game
+document.getElementById('startBtn').addEventListener('click', () => {
+    fetch('/api/start-game', { method: 'POST' })
+    .then(res => res.json())
+    .then(data => {
+        if(data.success) {
+            document.getElementById('mainDashboard').style.display = 'none';
+            document.getElementById('gameCanvas').style.display = 'block';
+            document.getElementById('scoreText').style.display = 'block';
+            initGame();
+        } else {
+            alert(data.message);
+        }
+    });
+});
+
+// 2. Action: EasyPaisa Form Submission
+document.getElementById('depositBtn').addEventListener('click', () => {
+    const amount = document.getElementById('depAmount').value;
+    const trxId = document.getElementById('depTrx').value;
+    if(!amount || !trxId) return alert("Pehle saari details bharein!");
+
+    fetch('/api/deposit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, trxId })
+    })
+    .then(res => res.json())
+    .then(data => {
+        alert(data.message);
+        document.getElementById('walletBalance').innerText = data.newBalance;
+    });
+});
+
+// --- GAME LOGIC CODE (Desert Road Fury) ---
+function initGame() {
+    score = 0;
+    gameOver = false;
+    bullets = [];
+    enemies = [];
+    player = { x: canvas.width / 2 - 20, y: canvas.height - 80, width: 40, height: 60 };
+    
+    // Controls
+    canvas.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        player.x = e.clientX - rect.left - player.width / 2;
+    });
+
+    canvas.addEventListener("mousedown", () => {
+        if (!gameOver) bullets.push({ x: player.x + player.width/2 - 3, y: player.y, w: 6, h: 12 });
+    });
+
+    gameInterval = setInterval(gameLoop, 1000 / 60); // 60 FPS Engine
+    spawnEnemies();
+}
+
+function spawnEnemies() {
+    if (gameOver) return;
+    enemies.push({ x: Math.random() * (canvas.width - 40), y: -40, w: 35, h: 35, speed: 4 });
+    setTimeout(spawnEnemies, 1000);
+}
+
+function gameLoop() {
+    // Move Bullets
+    bullets.forEach((b, index) => {
+        b.y -= 8;
+        if(b.y < 0) bullets.splice(index, 1);
+    });
+
+    // Move Enemies & Collision Check
+    enemies.forEach((e, index) => {
+        e.y += e.speed;
+        if(e.y > canvas.height) enemies.splice(index, 1);
+
+        // Crash Check (Game Over trigger)
+        if (e.x < player.x + player.width && e.x + e.w > player.x && e.y < player.y + player.height && e.y + e.h > player.y) {
+            triggerGameOver();
+        }
+    });
+
+    // Bullet hit enemy detection
+    bullets.forEach((b, bIdx) => {
+        enemies.forEach((e, eIdx) => {
+            if (b.x < e.x + e.w && b.x + b.w > e.x && b.y < e.y + e.h && b.y + b.h > e.y) {
+                enemies.splice(eIdx, 1);
+                bullets.splice(bIdx, 1);
+                score += 200;
+                document.getElementById('liveScore').innerText = score;
+            }
+        });
+    });
+
+    // Drawing Visuals
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Draw Road
+    ctx.fillStyle = "#444"; ctx.fillRect(0,0,canvas.width, canvas.height);
+    
+    // Draw Player Car
+    ctx.fillStyle = "#e50914"; ctx.fillRect(player.x, player.y, player.width, player.height);
+    
+    // Draw Enemies
+    ctx.fillStyle = "#000"; enemies.forEach(e => ctx.fillRect(e.x, e.y, e.w, e.h));
+    
+    // Draw Ammo Bullets
+    ctx.fillStyle = "#ffc107"; bullets.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+}
+
+function triggerGameOver() {
+    gameOver = true;
+    clearInterval(gameInterval);
+    
+    // Server ko automatically score bhej kar wallet update karwana
+    fetch('/api/game-over', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ score: score })
+    })
+    .then(res => res.json())
+    .then(data => {
+        alert(data.message + `\nYour Score: ${score}`);
+        // Reset dashboard screen
+        document.getElementById('mainDashboard').style.display = 'block';
+        document.getElementById('gameCanvas').style.display = 'none';
+        document.getElementById('scoreText').style.display = 'none';
+        updateWalletUI();
+    });
+}
+</script>
+</body>
+</html>
